@@ -337,7 +337,14 @@ pub fn filter_args_for_subcommand(args: &[String], service_name: &str) -> Vec<St
             service_skipped = true;
             continue;
         }
-        sub_args.push(arg.clone());
+        // Handle dot-notation for nested resources (e.g., "users.messages" -> "users" "messages")
+        if service_skipped && !arg.starts_with("--") && arg.contains('.') && !arg.contains('=') {
+            for part in arg.split('.') {
+                sub_args.push(part.to_string());
+            }
+        } else {
+            sub_args.push(arg.clone());
+        }
     }
     sub_args
 }
