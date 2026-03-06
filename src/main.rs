@@ -340,7 +340,9 @@ pub fn filter_args_for_subcommand(args: &[String], service_name: &str) -> Vec<St
         // Handle dot-notation for nested resources (e.g., "users.messages" -> "users" "messages")
         if service_skipped && !arg.starts_with("--") && arg.contains('.') && !arg.contains('=') {
             for part in arg.split('.') {
-                sub_args.push(part.to_string());
+                if !part.is_empty() {
+                    sub_args.push(part.to_string());
+                }
             }
         } else {
             sub_args.push(arg.clone());
@@ -674,6 +676,198 @@ mod tests {
         ];
         let filtered = filter_args_for_subcommand(&args, "drive");
         assert_eq!(filtered, vec!["gws", "files", "list", "--format", "table"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_basic() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "gmail".into(),
+            "users.messages".into(),
+            "list".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "users", "messages", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_triple() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "gmail".into(),
+            "users.messages.attachments".into(),
+            "get".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(
+            filtered,
+            vec!["gws", "users", "messages", "attachments", "get"]
+        );
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_skips_empty_parts() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "gmail".into(),
+            "users..messages".into(),
+            "list".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "users", "messages", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_leading_dot() {
+        let args: Vec<String> =
+            vec!["gws".into(), "gmail".into(), ".messages".into(), "list".into()];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "messages", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_trailing_dot() {
+        let args: Vec<String> =
+            vec!["gws".into(), "gmail".into(), "users.".into(), "list".into()];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "users", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_only_dots() {
+        let args: Vec<String> = vec!["gws".into(), "gmail".into(), "...".into()];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_not_applied_to_flags() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "drive".into(),
+            "files".into(),
+            "list".into(),
+            "--some.flag".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws", "files", "list", "--some.flag"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_not_applied_to_equals() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "drive".into(),
+            "files".into(),
+            "key.name=value".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws", "files", "key.name=value"]);
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_not_applied_before_service() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "users.messages".into(),
+            "gmail".into(),
+            "list".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "users.messages", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_api_version_equals_form() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "--api-version=v3".into(),
+            "drive".into(),
+            "files".into(),
+            "list".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws", "files", "list"]);
+    }
+
+    #[test]
+    fn test_filter_args_api_version_at_end() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "drive".into(),
+            "files".into(),
+            "--api-version".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws", "files"]);
+    }
+
+    #[test]
+    fn test_filter_args_only_binary_name() {
+        let args: Vec<String> = vec!["gws".into()];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws"]);
+    }
+
+    #[test]
+    fn test_filter_args_empty_args() {
+        let args: Vec<String> = vec![];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        assert_eq!(filtered, vec!["gws"]);
+    }
+
+    #[test]
+    fn test_filter_args_service_not_found() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "sheets".into(),
+            "spreadsheets".into(),
+            "get".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "drive");
+        // Service "drive" not found, so nothing is skipped; dot-notation not activated
+        assert_eq!(
+            filtered,
+            vec!["gws", "sheets", "spreadsheets", "get"]
+        );
+    }
+
+    #[test]
+    fn test_filter_args_dot_notation_with_flags_after() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "gmail".into(),
+            "users.messages".into(),
+            "list".into(),
+            "--params".into(),
+            "{\"userId\": \"me\"}".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(
+            filtered,
+            vec![
+                "gws",
+                "users",
+                "messages",
+                "list",
+                "--params",
+                "{\"userId\": \"me\"}"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_filter_args_api_version_and_dot_notation() {
+        let args: Vec<String> = vec![
+            "gws".into(),
+            "--api-version".into(),
+            "v1".into(),
+            "gmail".into(),
+            "users.messages".into(),
+            "get".into(),
+        ];
+        let filtered = filter_args_for_subcommand(&args, "gmail");
+        assert_eq!(filtered, vec!["gws", "users", "messages", "get"]);
     }
 
     #[test]
